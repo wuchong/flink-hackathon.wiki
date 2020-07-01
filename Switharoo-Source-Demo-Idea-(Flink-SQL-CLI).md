@@ -50,17 +50,15 @@ WITH (
     'sink.rolling-policy.rollover-interval' = '2s',
     'sink.rolling-policy.check-interval' = '2s',
     'format' = 'csv',
-    'csv.disable-quote-character' = 'true'
+    'csv.disable-quote-character' = 'true',
     'sink.partition-commit.delay' = '10s',
     'sink.partition-commit.policy.kind' = 'success-file'
 );
 
-SUBSTR(DATE_FORMAT(ts, 'HH:mm'),1,4) || '0')
-
 -- start a long running streaming job to synchronizing data from Kafka to HDFS partitions
 -- you can also periodically submit batch jobs every day to synchronize per-day data
 INSERT INTO hdfs 
-SELECT user_id, item_id, category_id, behavior, ts, SUBSTR(DATE_FORMAT(kafka_ts, 'yyyy-MM-dd-HH-mm-ss'), 1, 18) || '0')
+SELECT user_id, item_id, category_id, behavior, ts, SUBSTR(DATE_FORMAT(kafka_ts, 'yyyy-MM-dd HH:mm:ss'), 1, 18) || '0'
 FROM kafka;
 -- you can of course do some other filtering/deduplication 
 -- when synchronizing the data according to your business
