@@ -47,7 +47,10 @@ CREATE TABLE hdfs (
 WITH (
     'connector' = 'filesystem',
     'path' = 'file:///Users/wuchong/hybrid-demo/hdfs/',
+    'sink.rolling-policy.rollover-interval' = '2s',
+    'sink.rolling-policy.check-interval' = '2s',
     'format' = 'csv',
+    'csv.disable-quote-character' = 'true'
     'sink.partition-commit.delay' = '10s',
     'sink.partition-commit.policy.kind' = 'success-file'
 );
