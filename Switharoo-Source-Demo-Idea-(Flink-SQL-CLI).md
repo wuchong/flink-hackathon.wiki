@@ -23,7 +23,7 @@ CREATE TABLE kafka (
     item_id BIGINT,
     category_id BIGINT,
     behavior STRING,
-    rowtime TIMESTAMP(3), 
+    ts TIMESTAMP(3), 
     -- the above field are from Kafka value in JSON format
     kafka_ts TIMESTAMP(3)  -- this field is from Kafka message timestamp
 ) WITH (
@@ -31,9 +31,7 @@ CREATE TABLE kafka (
     'topic' = 'user_behavior',
     'properties.zookeeper.connect' = 'localhost:2181', 
     'properties.bootstrap.servers' = 'localhost:9092', 
-    'scan.startup.mode' = 'earliest-offset',  
-    -- 'scan.startup.timestamp' = '2020-06-29 10:00:00',
-    -- 'scan.end.timestamp' = '2020-06-29 11:00:00',
+    'scan.startup.mode' = 'earliest-offset',
     'format' = 'json',
     'timestamp.field' = 'kafka_ts'
 );
@@ -43,20 +41,23 @@ CREATE TABLE hdfs (
     item_id BIGINT,
     category_id BIGINT,
     behavior STRING,
+    ts TIMESTAMP(3), 
     dt STRING
 ) PARTITIONED BY (dt) 
 WITH (
     'connector' = 'filesystem',
-    'path' = 'hdfs://namenode:port/user_behavior',
-    'format' = 'parquet',
-    'sink.partition-commit.delay' = '1 h',
+    'path' = 'file:///Users/wuchong/hybrid-demo/hdfs/',
+    'format' = 'csv',
+    'sink.partition-commit.delay' = '10s',
     'sink.partition-commit.policy.kind' = 'success-file'
 );
+
+SUBSTR(DATE_FORMAT(ts, 'HH:mm'),1,4) || '0')
 
 -- start a long running streaming job to synchronizing data from Kafka to HDFS partitions
 -- you can also periodically submit batch jobs every day to synchronize per-day data
 INSERT INTO hdfs 
-SELECT user_id, item_id, category_id, behavior, rowtime, DATE_FORMAT(kafka_ts, 'yyyy-MM-dd-HH')
+SELECT user_id, item_id, category_id, behavior, ts, SUBSTR(DATE_FORMAT(kafka_ts, 'yyyy-MM-dd-HH-mm-ss'), 1, 18) || '0')
 FROM kafka;
 -- you can of course do some other filtering/deduplication 
 -- when synchronizing the data according to your business
@@ -70,13 +71,14 @@ CREATE TABLE hybrid (
     item_id BIGINT,
     category_id BIGINT,
     behavior STRING,
-    rowtime TIMESTAMP(3),
-    WATERMARK FOR rowtime AS rowtime - INTERVAL '5' SECOND
+    ts TIMESTAMP(3),
+    WATERMARK FOR ts AS ts - INTERVAL '5' MINUTE
 ) WITH (
     'connector' = 'hybrid',
     'historical.connector' = 'filesystem',
-    'historical.filesystem.path' = 'hdfs://namenode:port/user_behavior',
-    'historical.filesystem.format' = 'parquet',
+    'historical.filesystem.path' = 'file:///Users/wuchong/hybrid-demo/hdfs/',
+    'historical.filesystem.format' = 'csv',
+    'historical.filesystem.directory.filter.enable' = 'true', -- only read success files
     'incremental.connector' = 'kafka',
     'incremental.kafka.topic' = 'user_behavior',
     'incremental.kafka.properties.zookeeper.connect' = 'localhost:2181', 
@@ -84,14 +86,11 @@ CREATE TABLE hybrid (
     'incremental.kafka.format' = 'json'
 );
 
-SET execution.type = streaming;
-
 -- should equal to row counts in Kafka without log retention
 SELECT COUNT(*) FROM hybrid; 
 
 -- apply window on the event time
-SELECT TUMBLE_START(rowtime, INTERVAL '1' HOUR), COUNT(*)
+SELECT TUMBLE_START(ts, INTERVAL '10' SECOND), COUNT(*) pv, COUNT(DISTINCT user_id) uv
 FROM hybrid
-WHERE behavior = 'buy'
-GROUP BY TUMBLE(rowtime, INTERVAL '1' HOUR);
+GROUP BY TUMBLE(ts, INTERVAL '10' SECOND);
 ```
